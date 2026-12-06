@@ -10,7 +10,7 @@ const dotDate=s=>`${s.slice(0,4)}.${s.slice(4,6)}.${s.slice(6,8)}`;
 const numeric=v=>v===null||(typeof v==='string'&&v!==''&&Number.isFinite(Number(v)));
 const VERDICT_CLASS={'진입 금지(과열)':'stop','보류(전세가율 부족)':'wait','진입 가능':'go'};
 const NS='http://www.w3.org/2000/svg',BAND_NAME={0:'진입 가능',1:'보류',2:'진입 금지'},BAND_CLASS={0:'go',1:'wait',2:'stop'};
-const RAMP=['#cde2fb','#9ec5f4','#6da7ec','#3987e5','#256abf'];  // 1급지(brightest) to 5급지; ordinal ramp validated on the dark surface
+const RAMP=['#0f2b52','#2a5591','#4f80bd','#86acd8','#bccfe6'];  // 1급지(darkest) to 5급지; ordinal ramp for the light paper surface (2026-12-07)
 const sv=(tag,attrs,parent)=>{const n=document.createElementNS(NS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);if(parent)parent.append(n);return n;};
 const svText=(parent,x,y,cls,text,anchor='start')=>{const t=sv('text',{x,y,class:cls,'text-anchor':anchor},parent);t.textContent=text;return t;};
 const mIndex=m=>Math.floor(m/100)*12+(m%100)-1;
@@ -97,7 +97,7 @@ function drawSignal(box,t,h,spans,key){
   return {x,lines:[`${mShort(h,x)} 매수 · ${b===null?'판정 없음':BAND_NAME[b]}`,`${mShort(h,d)} 자료 ${s.val(vals[d])}${d<=u?` (${estName})`:''}`]};},h.lag,end);
 }
 
-const RAMP_SEOUL='#f4f8fa';
+const RAMP_SEOUL='#1a1a18';
 let snapshot=null,busy=false,lastTag=null,drawnWidth=0;
 // ---- validation (a malformed file never half-draws a page)
 function validHistory(h){

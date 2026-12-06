@@ -6,7 +6,6 @@ const $=id=>document.getElementById(id);
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined&&text!==null)n.textContent=text;return n;};
 const signed=v=>`${Number(v)>0?'+':''}${v}`;
 const ym=s=>`${String(s).slice(0,4)}.${String(s).slice(4,6)}`;
-const dotDate=s=>`${s.slice(0,4)}.${s.slice(4,6)}.${s.slice(6,8)}`;
 const numeric=v=>v===null||(typeof v==='string'&&v!==''&&Number.isFinite(Number(v)));
 const VERDICT_CLASS={'진입 금지(과열)':'stop','보류(전세가율 부족)':'wait','진입 가능':'go'};
 const NS='http://www.w3.org/2000/svg',BAND_NAME={0:'진입 가능',1:'보류',2:'진입 금지'},BAND_CLASS={0:'go',1:'wait',2:'stop'};
@@ -40,6 +39,13 @@ function yearAxis(f,h,last){
  for(let yr=Math.ceil(y0/step)*step;yr<=y1;yr+=step){const i=yr*12-base;if(i>=0)svText(f.svg,f.x(i),f.H-f.B+13,'tick',String(yr),'middle');}
 }
 function linePath(f,vals,xOf){let d='',pen=false;vals.forEach((v,i)=>{if(v===null){pen=false;return;}d+=`${pen?'L':'M'}${f.x(xOf(i)).toFixed(1)} ${f.y(v).toFixed(1)}`;pen=true;});return d;}
+function latestPoint(f,x,v,series,month,label,color){
+ if(!Number.isFinite(v))return;
+ const point={cx:f.x(x),cy:f.y(v)};
+ sv('circle',{...point,r:7,class:'latest-halo'},f.svg);
+ const dot=sv('circle',{...point,r:4.8,class:'latest-point',fill:color,'data-latest':series,'data-month':month,'data-value':v},f.svg);
+ sv('title',{},dot).textContent=`${month} · ${label}`;
+}
 function hover(box,f,pick,x0,x1){
  const tip=el('div','inv-tip');tip.hidden=true;box.append(tip);
  // Fixed read-out under the chart (2026-10-29 (3)): the same values for keyboard and small screens.
@@ -91,7 +97,7 @@ function drawSignal(box,t,h,spans,key){
   sv('path',{d:linePath(f,vals.map((v,i)=>i<=u?v:null),i=>i+h.lag),class:'sig sig-est'},f.svg);
   sv('path',{d:linePath(f,vals.map((v,i)=>i>=u?v:null),i=>i+h.lag),class:'sig'},f.svg);
  }else sv('path',{d:linePath(f,vals,i=>i+h.lag),class:'sig'},f.svg);
- const lv=vals[h.count-1];if(lv!==null)sv('circle',{cx:f.x(end),cy:f.y(lv),r:3.6,class:'end-dot'},f.svg);
+ const lv=vals[h.count-1];if(Number.isFinite(lv))latestPoint(f,end,lv,key,mLabel(h,h.count-1),s.val(lv),'#1a1a18');
  box.append(f.svg);
  hover(box,f,x=>{const d=x-h.lag;if(d<0||d>=h.count||vals[d]===null)return null;const b=bandAt(h,x);
   return {x,lines:[`${mShort(h,x)} 매수 · ${b===null?'판정 없음':BAND_NAME[b]}`,`${mShort(h,d)} 자료 ${s.val(vals[d])}${d<=u?` (${estName})`:''}`]};},h.lag,end);
@@ -117,7 +123,7 @@ function validate(d){
  for(const k of ['g12_pct','jr_pct','spread_pctp','g12_limit_pct','jr_floor_pct','spread_floor_pctp'])if(t[k]===null||!numeric(t[k]))throw Error('시점 판정 값 확인 실패');
  validHistory(t.history);
  const s=d.seoul;
- if(s!=null){const n=t.history.count;if(!Array.isArray(s.values)||s.values.length<n||s.values.length>n+3||!s.values.every(v=>Number.isFinite(v))||!/^\d{6}$/.test(String(s.last_month)))throw Error('서울 지수 확인 실패');}
+ if(s!=null){const h=t.history;if(!Array.isArray(s.values)||s.values.length<h.count||!s.values.every(Number.isFinite)||!/^\d{6}$/.test(String(s.last_month))||mIndex(s.last_month)-mIndex(h.start)+1!==s.values.length)throw Error('서울 지수 확인 실패');}
  const l=d.loan;
  if(l!=null){if(!Array.isArray(l.yoy_pct)||l.yoy_pct.length<12||l.yoy_pct.length!==l.change_trn.length||!l.yoy_pct.every(v=>Number.isFinite(v))||!/^\d{6}$/.test(String(l.start))||!/^\d{6}$/.test(String(l.last_month)))throw Error('가계대출 자료 확인 실패');
   if(mIndex(l.last_month)-mIndex(l.start)+1!==l.yoy_pct.length)throw Error('가계대출 월 확인 실패');}
@@ -128,10 +134,11 @@ function drawCycle(box,d,spans){
  const h=d.timing.history,seoul=d.seoul?d.seoul.values:null;
  const last=h.tier_index.map(v=>v[h.count-1]),lab=h.tier_last||last.map(v=>Math.round(v)),sLast=seoul?seoul[seoul.length-1]:null;
  const top=Math.max(...last,sLast||0),YT=Math.max(300,Math.ceil((top+45)/50)*50),narrow=box.clientWidth<560,end=h.count-1+h.lag;
- const f=frame(box,{height:narrow?250:310,left:narrow?30:36,right:narrow?12:84,top:30,bottom:20,x0:-1,x1:h.count+h.lag+3,y0:60,y1:YT,
+ const axisEnd=Math.max(end,seoul?seoul.length-1:0);
+ const f=frame(box,{height:narrow?250:310,left:narrow?30:36,right:narrow?12:84,top:30,bottom:20,x0:-1,x1:axisEnd+4,y0:60,y1:YT,
   label:`급지별 KB 매매지수와 서울 KB 매매지수, ${mLabel(h,0)}부터 ${mLabel(h,h.count-1)}까지(2006년 1월 = 100). 현재 ${lab.map((v,q)=>`${q+1}급지 ${v}`).join(', ')}${sLast===null?'':`, 서울 ${Math.round(sLast)}`}. 바탕색은 그 달에 샀을 때의 시장 판정.`});
  wash(f,spans);
- const ticks=[];for(let v=100;v<YT;v+=50)ticks.push(v);yGrid(f,ticks,v=>String(v));yearAxis(f,h,end);
+ const ticks=[];for(let v=100;v<YT;v+=50)ticks.push(v);yGrid(f,ticks,v=>String(v));yearAxis(f,h,axisEnd);
  const place=placer();
  for(const s of spans){
   const xa=f.x(s.a-0.5),xb=f.x(s.b+0.5),w=xb-xa,cx=(xa+xb)/2,name=BAND_NAME[s.s];
@@ -141,7 +148,7 @@ function drawCycle(box,d,spans){
  }
  const now=spans[spans.length-1];
  sv('line',{x1:f.x(end),x2:f.x(end),y1:f.T-6,y2:f.H-f.B,class:'now'},f.svg);
- svText(f.svg,f.W-f.R,f.T-12,'now-label',`지금(${mShort(h,end)} 매수) ${BAND_NAME[now.s]}`,'end');
+ if(now)svText(f.svg,f.W-f.R,f.T-12,'now-label',`${mShort(h,end)} 적용 · ${BAND_NAME[now.s]}`,'end');
  for(let q=4;q>=0;q--)sv('path',{d:linePath(f,h.tier_index[q],i=>i),class:'tier',stroke:RAMP[q]},f.svg);
  if(seoul)sv('path',{d:linePath(f,seoul,i=>i),class:'seoul-line'},f.svg);
  const items=last.map((v,q)=>({v,q,text:q===0?`1급지·1분위 ${lab[q]}`:`${q+1}급지 ${lab[q]}`}));
@@ -150,32 +157,33 @@ function drawCycle(box,d,spans){
  for(const e of items){let yy=f.y(e.v);if(yy>prev-13)yy=prev-13;ypos[e.q]=yy;prev=yy;}
  for(const e of items){
   const q=e.q,seoulItem=q===5;
-  sv('circle',{cx:f.x(seoulItem?seoul.length-1:h.count-1),cy:f.y(e.v),r:3.6,fill:seoulItem?RAMP_SEOUL:RAMP[q],class:'end-dot tier-dot'},f.svg);
+  const idx=seoulItem?seoul.length-1:h.count-1;
+  latestPoint(f,idx,e.v,seoulItem?'seoul':`tier${q+1}`,mLabel(h,idx),e.text,seoulItem?RAMP_SEOUL:RAMP[q]);
   if(!narrow)svText(f.svg,f.W-f.R+8,ypos[q]+3.5,'end-label',e.text);
   if(!seoulItem){const lg=document.querySelector(`#timing-charts [data-tier="${q+1}"]`);if(lg)lg.textContent=narrow?e.text:(q===0?'1급지·1분위':`${q+1}급지`);}
   else{const lg=document.querySelector('#timing-charts [data-seoul]');if(lg)lg.textContent=narrow?e.text:'서울';}
  }
  box.append(f.svg);
  hover(box,f,x=>{
-  if(x<0||x>end)return null;const b=bandAt(h,x),lines=[`${mLabel(h,x)} · ${b===null?'판정 없음':`그 달에 사면 ${BAND_NAME[b]}`}`];
+  if(x<0||x>axisEnd)return null;const b=bandAt(h,x),lines=[`${mLabel(h,x)} · ${b===null?'판정 없음':`그 달에 사면 ${BAND_NAME[b]}`}`];
   if(x<h.count)lines.push(h.tier_index.map((v,q)=>`${q+1}급지 ${v[x]===null?'—':Math.round(v[x])}`).join(' · '));
   if(seoul&&x<seoul.length)lines.push(`서울 KB ${Math.round(seoul[x])}`);
-  return {x,lines};},0,end);
+  return {x,lines};},0,axisEnd);
 }
 // ---- chart 2: household loan growth (year over year); the month on the axis is the data month
 function drawLoan(box,d,spans){
  box.replaceChildren();
  const h=d.timing.history,l=d.loan,off=mIndex(l.start)-mIndex(h.start),vals=l.yoy_pct,end=h.count-1+h.lag;
  const lo=Math.min(...vals),hi=Math.max(...vals),step=5,y0=Math.min(-2,Math.floor(lo/step)*step),y1=Math.ceil((hi+1)/step)*step+1,narrow=box.clientWidth<560;
- const f=frame(box,{height:narrow?200:230,left:36,right:narrow?12:74,top:14,bottom:20,x0:-1,x1:h.count+h.lag+3,y0,y1,
+ const axisEnd=Math.max(end,off+vals.length-1);
+ const f=frame(box,{height:narrow?200:230,left:36,right:narrow?12:74,top:14,bottom:20,x0:-1,x1:axisEnd+4,y0,y1,
   label:`가계대출 증가율(전년 동월 대비), ${ym(l.start)}부터 ${ym(l.last_month)}까지. 최신 ${l.last_yoy_pct>0?'+':''}${l.last_yoy_pct.toFixed(1)}%.`});
  wash(f,spans);
  const ticks=[];for(let v=Math.ceil(y0/step)*step;v<=y1;v+=step)ticks.push(v);
- yGrid(f,ticks,v=>v===0?'0':`${v>0?'+':''}${v}%`);yearAxis(f,h,end);
+ yGrid(f,ticks,v=>v===0?'0':`${v>0?'+':''}${v}%`);yearAxis(f,h,axisEnd);
  sv('line',{x1:f.L,x2:f.W-f.R,y1:f.y(0),y2:f.y(0),class:'zero'},f.svg);
  sv('path',{d:linePath(f,vals,i=>i+off),class:'loan-line'},f.svg);
- const xe=f.x(off+vals.length-1);
- sv('circle',{cx:xe,cy:f.y(vals[vals.length-1]),r:3.6,class:'end-dot'},f.svg);
+ latestPoint(f,off+vals.length-1,vals[vals.length-1],'loan',ym(l.last_month),`${signed(l.last_yoy_pct.toFixed(2))}%`,'#9a6a10');
  if(!narrow)svText(f.svg,f.W-f.R+8,f.y(vals[vals.length-1])+3.5,'end-label',`${l.last_yoy_pct>0?'+':''}${l.last_yoy_pct.toFixed(1)}%`);
  box.append(f.svg);
  hover(box,f,x=>{const i=x-off;if(i<0||i>=vals.length)return null;
@@ -200,6 +208,10 @@ function render(d){
  $('loan-value').textContent=d.loan?ym(d.loan.last_month):'보류';
  const spans=bandSpans(h);
  const notes=[];
+ const fresh=d.freshness;
+ if(fresh?.status==='CHECK_FAILED')notes.push(`판정 갱신을 확인하지 못해 마지막 검증 자료(${ym(t.month)})를 표시합니다.${fresh.rp_month?` 최신 실거래 원천: ${ym(fresh.rp_month)}.`:''}`);
+ if(fresh?.status==='WAIT_KB')notes.push(`실거래 원천은 ${ym(fresh.rp_month)}까지, KB는 ${ym(fresh.kb_month)}까지입니다. 두 자료가 있는 달까지만 판정합니다.`);
+ if(fresh?.status==='WAIT_RP')notes.push(`${ym(fresh.expected_rp_month)} 실거래 원천 갱신을 기다리고 있습니다. 마지막 검증 판정은 ${ym(t.month)} 자료입니다.`);
  const est=[h.g12_kb_until?`실거래 상승률은 ${ym(h.g12_kb_until)}까지 KB 지수 대체`:null,h.jr_est_until?`전세가율은 ${ym(h.jr_est_until)}까지 추정`:null].filter(Boolean);
  $('timing-help').textContent=`판정은 판정 자료월(${ym(t.month)}) 실거래로 냅니다. 서울 KB 지수와 가계대출은 자료가 나오는 대로 따로 갱신되어 최신월이 다를 수 있습니다.${est.length?` 회색 점선 구간은 대체·추정 자료입니다: ${est.join(', ')}.`:''}`;
  if(!d.seoul)notes.push(`서울 KB 지수를 검증하지 못해 점선을 숨겼습니다. 사유 코드: ${d.seoul_reason}`);
@@ -214,10 +226,10 @@ function render(d){
  caption('cycle-sub',`구 가격 수준 5분위 급지의 KB 매매지수 평균(1급지 = 1분위) · 점선 = 서울 전체 KB 매매지수${d.seoul?`(${ym(d.seoul.last_month)}까지)`:''} · 2006년 1월 = 100 · 바탕색 = 그 달에 샀을 때의 시장 판정 · 그래프를 누르면 그 달 값`);
  for(const key of ['g12','jr','spread']){
   const s=SIGNAL[key],vals=h[key],cur=vals[vals.length-1];
-  caption(`sig-${key}-sub`,`현재 ${s.val(cur)} · ${s.thLabel(t)} · 바탕색 = 그 달에 샀을 때의 판정`);
+  caption(`sig-${key}-sub`,`${ym(t.month)} 자료 ${s.val(cur)} · ${s.thLabel(t)} · 바탕색 = 해당 매수월 판정`);
  }
  drawAll(true);
- $('round-label').textContent=d.round?`호가 확정 회차 ${dotDate(d.round)} 기준 판정 · 서울·경기 66개 구, 59·84㎡, 300세대 이상`:'';
+ $('round-label').textContent=`판정 자료월 ${ym(t.month)} · 적용 매수월 ${mLabel(h,h.count-1+h.lag)} · 서울·경기 66개 구, 59·84㎡, 300세대 이상`;
  $('connection').textContent=notes.length?'자료 검증 · 일부 보류':'자료 검증 통과';
  $('error').hidden=true;document.body.dataset.error='false';document.body.dataset.ready='true';
 }

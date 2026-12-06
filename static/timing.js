@@ -258,5 +258,5 @@ async function load(force=false){
 $('refresh').addEventListener('click',()=>load(true));
 if('ResizeObserver' in window){let timer=0;new ResizeObserver(()=>{clearTimeout(timer);timer=setTimeout(()=>drawAll(false),120);}).observe($('timing-charts'));}
 else addEventListener('resize',()=>drawAll(false));
-load();setInterval(()=>{if(!document.hidden)load();},300000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+load();
 })();
